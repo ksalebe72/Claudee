@@ -13,6 +13,8 @@ function withDefaults(cfg) {
   // Versiones guardadas antes de esta opción calculaban la aplicación DTF por ubicación: se respetan tal cual.
   if (cfg?.dtf && !('aplicacionPor' in cfg.dtf)) out.dtf.aplicacionPor = 'ubicacion';
   if (cfg?.dtf && !('costoModo' in cfg.dtf)) out.dtf.costoModo = 'area';
+  // Versiones guardadas antes de la comisión de tarjeta no la restaban: se respetan tal cual (no cambia órdenes ya calculadas).
+  if (cfg && !('tarjeta' in cfg)) out.tarjeta = { porcentaje: 0, fijo: 0 };
   return out;
 }
 
@@ -61,6 +63,8 @@ export function ensurePricing() {
     cfg.dtf.tamanos = structuredClone(DEFAULT_PRICING.dtf.tamanos);
     notas.push('tamaños estándar: pecho izq./der. 3.5×3.5 y frente/espalda 9.5×12');
   }
+  // Comisión de tarjeta (2.9% + $0.30 por pago con tarjeta, costo del taller): entra en una versión nueva de la matriz
+  if (!('tarjeta' in raw)) { cfg.tarjeta = structuredClone(DEFAULT_PRICING.tarjeta); notas.push('comisión de tarjeta 2.9% + $0.30 por pago'); }
   if (!notas.length) return;
   migrando = true;
   try { savePricing(cfg, null, `${notas.join(' · ')} (pedido del dueño)`); } finally { migrando = false; }
@@ -124,6 +128,7 @@ function validar(cfg) {
   for (const f of cfg.heatTransfer.hojas) if (!isNumOrNull(f.costo) || !isNumOrNull(f.precio) || !(f.cantidadDesde >= 1)) errs.push('Revisa los tramos de heat transfer');
   if (!isNumOrNull(cfg.heatTransfer.aplicacion.costo) || !isNumOrNull(cfg.heatTransfer.aplicacion.precio)) errs.push('Revisa la aplicación de heat transfer');
   if (!(cfg.impuesto.tasa >= 0 && cfg.impuesto.tasa < 1)) errs.push('Tasa de impuesto inválida');
+  if (!(cfg.tarjeta?.porcentaje >= 0 && cfg.tarjeta.porcentaje < 0.2) || !(cfg.tarjeta?.fijo >= 0 && cfg.tarjeta.fijo < 10)) errs.push('Revisa la comisión de tarjeta (porcentaje menor a 20% y cargo fijo menor a $10)');
   if (!(cfg.margen.minimo >= 0 && cfg.margen.objetivo >= cfg.margen.minimo && cfg.margen.objetivo < 1)) errs.push('Umbrales de margen inválidos (objetivo ≥ mínimo)');
   const dia = cfg.liquidacion.diaPago;
   if (!(Number.isInteger(dia) && dia >= 1 && dia <= 28)) errs.push('El día de pago debe estar entre 1 y 28');

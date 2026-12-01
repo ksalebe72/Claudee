@@ -178,14 +178,16 @@ function Tarifas({ editable, notify }) {
       </section>
 
       <section className="card">
-        <h3>E) Impuesto, márgenes y liquidación</h3>
+        <h3>E) Impuesto, tarjeta, márgenes y liquidación</h3>
         <div className="row gap wrap">
           <label className="inline">Impuesto ({c.impuesto.nombre}) % <NumIn disabled={dis} pct value={c.impuesto.tasa} onChange={(v) => upd((n) => { n.impuesto.tasa = v ?? 0; })} /></label>
+          <label className="inline" title="Comisión del procesador por cada pago con tarjeta. Es costo del taller: baja la ganancia y la base de comisión sobre ganancia.">Tarjeta de crédito % <NumIn disabled={dis} pct value={c.tarjeta?.porcentaje} onChange={(v) => upd((n) => { n.tarjeta = { ...n.tarjeta, porcentaje: v ?? 0 }; })} /></label>
+          <label className="inline">+ cargo fijo por pago $ <NumIn disabled={dis} value={c.tarjeta?.fijo} onChange={(v) => upd((n) => { n.tarjeta = { ...n.tarjeta, fijo: v ?? 0 }; })} /></label>
           <label className="inline">Contribución objetivo % <NumIn disabled={dis} pct value={c.margen.objetivo} onChange={(v) => upd((n) => { n.margen.objetivo = v ?? 0; })} /></label>
           <label className="inline">Contribución mínima % <NumIn disabled={dis} pct value={c.margen.minimo} onChange={(v) => upd((n) => { n.margen.minimo = v ?? 0; })} /></label>
           <label className="inline">Día de pago de comisiones <NumIn disabled={dis} step="1" value={c.liquidacion.diaPago} onChange={(v) => upd((n) => { n.liquidacion.diaPago = v; })} /></label>
         </div>
-        <p className="muted small">Impuesto sobre productos + envío cobrado; clientes exentos = 0%. Verde ≥ objetivo · amarillo entre mínimo y objetivo · rojo bajo el mínimo (aprueba gerencia) · contribución negativa: excepción del dueño.</p>
+        <p className="muted small">Impuesto sobre productos + envío cobrado; clientes exentos = 0%. Tarjeta: por cada pago registrado como «tarjeta» se resta el porcentaje del monto más el cargo fijo; es costo del taller (el cliente no lo paga) y baja la ganancia, la contribución y la comisión sobre ganancia. Verde ≥ objetivo · amarillo entre mínimo y objetivo · rojo bajo el mínimo (aprueba gerencia) · contribución negativa: excepción del dueño.</p>
       </section>
 
       {editable && changed && (

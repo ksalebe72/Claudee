@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { api, fileToDataUrl } from '../api.js';
 import { money, fmtDate, fmtDateTime, label, today, useLoad } from '../utils.js';
 import { Badge, Field, PageHeader, useMeta, useToast } from '../components/ui.jsx';
-import { calcularLinea, calcularRentabilidad } from '../../../shared/pricing.js';
+import { calcularLinea, calcularRentabilidad, costoTarjeta } from '../../../shared/pricing.js';
 import ProofDesigner from '../components/designer/ProofDesigner.jsx';
 import { LineEditor, emptyPrenda, emptyDiseno, lineaDigitalizado, esDigitalizado, snapshotFromProduct } from '../components/JobLines.jsx';
 import { RentabilidadCard, VendedorCard, EnvioCostosCard, CostosRealesCard, CreditosCard, reglaSugerida } from '../components/FinancePanels.jsx';
@@ -119,7 +119,7 @@ export default function JobEditor() {
     lineas, descuentoGlobal: job.discount, creditos: job.finanzas?.creditos || 0,
     envioCobrado: job.shipping_charged, costoEnvio: job.shipping_cost, costosExtra: job.extra_costs || [],
     tasaImpuesto: cfg.impuesto.tasa, exento: !!job.tax_exempt, reales: job.finanzas?.costos?.reales || {},
-    regla: reglaVigente(reglas, job), margen: cfg.margen,
+    regla: reglaVigente(reglas, job), margen: cfg.margen, costoTarjeta: costoTarjeta(job.payments, cfg),
   });
   const finPreview = useMemo(() => {
     if (!job || !cfg || !reglas) return null;
@@ -127,7 +127,7 @@ export default function JobEditor() {
       lineas: calcs, descuentoGlobal: job.discount, creditos: job.finanzas?.creditos || 0,
       envioCobrado: job.shipping_charged, costoEnvio: job.shipping_cost, costosExtra: job.extra_costs || [],
       tasaImpuesto: cfg.impuesto.tasa, exento: !!job.tax_exempt, reales: job.finanzas?.costos?.reales || {},
-      regla: reglaVigente(reglas, job), margen: cfg.margen,
+      regla: reglaVigente(reglas, job), margen: cfg.margen, costoTarjeta: costoTarjeta(job.payments, cfg),
     });
   }, [job, cfg, calcs, reglas]);
 

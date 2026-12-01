@@ -43,6 +43,7 @@ export function RentabilidadCard({ fin, preview, margen, user, jobId, onUpdated,
       {fin.diferenciaCosto != null && <div className="row between small"><span>Cotizado {money(fin.costoProductoCotizado)} → real</span><span className={fin.diferenciaCosto > 0 ? 'danger' : 'ok'}>{fin.diferenciaCosto > 0 ? '+' : ''}{money(fin.diferenciaCosto)}</span></div>}
       <div className="row between"><span>Ganancia de producto</span><span>{pend(fin.gananciaProducto, '—')}</span></div>
       <div className="row between"><span>Ganancia de envío</span><span>{pend(fin.gananciaEnvio, '—')}</span></div>
+      {fin.costoTarjeta > 0 && <div className="row between"><span>Comisión de tarjeta</span><span>−{money(fin.costoTarjeta)}</span></div>}
       <div className="row between"><span>Ganancia bruta</span><strong>{pend(fin.gananciaBruta, '—')}</strong></div>
       <div className="row between"><span>Comisión {c.tasa != null && c.regla ? `(${Math.round(c.tasa * 1000) / 10}%)` : ''}</span><span>{c.estado === 'sin_regla' ? <span className="muted">sin regla</span> : c.estado === 'dueno' ? <span className="muted">dueño · sin comisión</span> : pend(c.monto)}</span></div>
       {c.regla && <div className="muted small">{c.regla} · sobre {BASES[c.baseTipo]}{c.base != null ? ` · base ${money(c.base)}` : ''}{c.motivo ? ` · ${c.motivo}` : ''}</div>}

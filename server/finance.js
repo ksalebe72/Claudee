@@ -1,7 +1,7 @@
 // Rentabilidad por orden, cobro, aprobaciones de margen y liquidación de comisiones.
 // Nada de este módulo cobra, paga ni envía mensajes: solo calcula y registra.
 import { all, get, run, insert, update } from './db.js';
-import { calcularLinea, calcularRentabilidad, round2 } from '../shared/pricing.js';
+import { calcularLinea, calcularRentabilidad, costoTarjeta, round2 } from '../shared/pricing.js';
 import { pricingVersion, ruleAt, audit } from './config.js';
 
 const fail = (status, msg) => Object.assign(new Error(msg), { status });
@@ -100,6 +100,8 @@ export function computeJob(jobOrId, { persist = true } = {}) {
   for (const c of all('SELECT category, SUM(amount) AS total FROM job_actual_costs WHERE job_id = ? GROUP BY category', job.id)) reales[c.category] = round2(c.total);
   const creditos = round2(get('SELECT COALESCE(SUM(amount),0) AS t FROM job_credits WHERE job_id = ?', job.id).t);
 
+  const pagos = all('SELECT amount, method FROM payments WHERE job_id = ?', job.id);
+
   const fechaRegla = job.invoice_date || today();
   const dueno = esDueno(job.salesperson_id);
   const ruleId = dueno ? null : resolveRule(job);
@@ -108,7 +110,7 @@ export function computeJob(jobOrId, { persist = true } = {}) {
   const fin = calcularRentabilidad({
     lineas, descuentoGlobal: job.discount, creditos, envioCobrado: job.shipping_charged,
     costoEnvio: job.shipping_cost, costosExtra: job.extra_costs || [], tasaImpuesto: cfg.impuesto.tasa,
-    exento: !!job.tax_exempt, reales, regla, margen: cfg.margen,
+    exento: !!job.tax_exempt, reales, regla, margen: cfg.margen, costoTarjeta: costoTarjeta(pagos, cfg),
   });
   if (dueno) fin.comision = { ...fin.comision, estado: 'dueno', regla: null, monto: 0, tasa: null, motivo: 'Venta del dueño: sin comisión' };
   const cobro = paymentStatus(job, fin.total);

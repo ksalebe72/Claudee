@@ -47,6 +47,9 @@ export const DEFAULT_PRICING = {
     minimo: null,
   },
   impuesto: { tasa: 0.06, nombre: 'Maryland' },
+  // Comisión del procesador por cada pago con tarjeta: porcentaje del monto cobrado + cargo fijo por transacción.
+  // Es costo del taller (no se le cobra al cliente): baja la ganancia, la contribución y la base de comisión sobre ganancia.
+  tarjeta: { porcentaje: 0.029, fijo: 0.3 },
   margen: { objetivo: 0.35, minimo: 0.3 },
   liquidacion: { diaPago: 15 },
 };
@@ -293,6 +296,17 @@ export function calcularLinea(linea, cfg) {
   };
 }
 
+// ---------- Comisión de tarjeta ----------
+/** Costo del procesador por los pagos con tarjeta de una orden (pagos con method 'tarjeta'). */
+export function costoTarjeta(pagos, cfg) {
+  const t = cfg?.tarjeta;
+  if (!t) return 0;
+  const pct = num(t.porcentaje) || 0;
+  const fijo = num(t.fijo) || 0;
+  const conTarjeta = (pagos || []).filter((p) => p.method === 'tarjeta' && num(p.amount) > 0);
+  return round2(sum(conTarjeta.map((p) => num(p.amount) * pct + fijo)));
+}
+
 // ---------- Orden: rentabilidad y comisión ----------
 /** Reparte `monto` entre las líneas en proporción a `pesos`. */
 function repartir(monto, pesos) {
@@ -307,6 +321,7 @@ function repartir(monto, pesos) {
  * @param o.descuentoGlobal, o.creditos (descuentos/créditos/devoluciones posteriores; reducen la venta)
  * @param o.envioCobrado, o.costoEnvio (null = desconocido), o.costosExtra [{ concepto, tipo, monto }]
  * @param o.tasaImpuesto, o.exento
+ * @param o.costoTarjeta  comisión del procesador por los pagos con tarjeta (ver costoTarjeta); costo del taller
  * @param o.reales        costo real por categoría { prendas: 120, dtf: 30 } (de facturas de proveedor)
  * @param o.regla         { nombre, base: 'venta_neta'|'ganancia_producto'|'ganancia_total', tasa, minContribucion?, tasaReducida? } | null
  * @param o.sinReduccion  true = ignora la comisión reducida por margen bajo (para «Ajustar a meta»)
@@ -384,7 +399,9 @@ export function calcularRentabilidad(o) {
   const hayReales = Object.values(reales).some((v) => num(v) != null);
   const gananciaProducto = costoProducto == null ? null : round2(ventaProductos - costoProducto);
   const gananciaEnvio = efectivo.envio == null ? null : round2(envioCobrado - efectivo.envio);
-  const gananciaBruta = gananciaProducto == null || gananciaEnvio == null ? null : round2(gananciaProducto + gananciaEnvio);
+  // La comisión de la tarjeta es costo de la orden entera: se resta de la ganancia bruta (y de la base de comisión sobre ganancia).
+  const costoTarjetaOrden = round2(num(o.costoTarjeta) || 0);
+  const gananciaBruta = gananciaProducto == null || gananciaEnvio == null ? null : round2(gananciaProducto + gananciaEnvio - costoTarjetaOrden);
 
   // Comisión
   const com = { estado: 'sin_regla', regla: o.regla?.nombre || null, base: null, baseTipo: o.regla?.base || null, tasa: o.regla ? Number(o.regla.tasa) : null, monto: null, ventaComisionable: null, motivo: null };
@@ -400,7 +417,7 @@ export function calcularRentabilidad(o) {
     else {
       const incompletas = idxCom.some((i) => lineaIncompleta[i]) || efectivo.otros == null || (o.regla.base === 'ganancia_total' && efectivo.envio == null);
       if (!incompletas) {
-        base = com.ventaComisionable - sum(idxCom.map((i) => costoLinea[i])) - efectivo.otros;
+        base = com.ventaComisionable - sum(idxCom.map((i) => costoLinea[i])) - efectivo.otros - costoTarjetaOrden;
         if (o.regla.base === 'ganancia_total') base += envioCobrado - efectivo.envio;
       }
     }
@@ -468,7 +485,7 @@ export function calcularRentabilidad(o) {
     costos: { cotizado, efectivo, reales: Object.fromEntries(Object.entries(reales).filter(([, v]) => num(v) != null)) },
     costoProducto, costoProductoCotizado,
     diferenciaCosto: hayReales && costoProducto != null && costoProductoCotizado != null ? round2(costoProducto - costoProductoCotizado) : null,
-    gananciaProducto, gananciaEnvio, gananciaBruta,
+    gananciaProducto, gananciaEnvio, costoTarjeta: costoTarjetaOrden, gananciaBruta,
     comision: com, contribucion, contribucionPct, semaforo, aprobacionRequerida,
     incompleta, faltantes: [...new Set(faltantes)], faltantesPrecio: [...new Set(faltantesPrecio)], avisos,
     porProceso,

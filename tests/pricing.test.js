@@ -1,7 +1,7 @@
 // Pruebas del motor de precios (valores exigidos por Color Plus).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_PRICING, precioPrenda, calcularLinea, calcularRentabilidad, costoDtf, tarifaBordado } from '../shared/pricing.js';
+import { DEFAULT_PRICING, precioPrenda, calcularLinea, calcularRentabilidad, costoDtf, tarifaBordado, costoTarjeta } from '../shared/pricing.js';
 
 const cfg = structuredClone(DEFAULT_PRICING);
 const fijo = { ...structuredClone(DEFAULT_PRICING), prendas: { ...DEFAULT_PRICING.prendas, modo: 'fijo' } };
@@ -195,4 +195,29 @@ test('Comisión reducida por margen bajo: se mide con la tasa normal; 40% → 20
   assert.equal(calcularRentabilidad({ lineas: [linea(900)], regla, margen: cfg.margen, sinReduccion: true }).comision.monto, 160);
   // Sin configuración de reducción no cambia nada
   assert.equal(calcularRentabilidad({ lineas: [linea(900)], regla: { ...regla, minContribucion: null, tasaReducida: null }, margen: cfg.margen }).comision.monto, 160);
+});
+
+test('Tarjeta de crédito: 2.9% + $0.30 por pago con tarjeta, costo del taller que baja ganancia y comisión sobre ganancia', () => {
+  assert.deepEqual(DEFAULT_PRICING.tarjeta, { porcentaje: 0.029, fijo: 0.3 });
+  const pagos = [{ amount: 500, method: 'tarjeta' }, { amount: 560, method: 'tarjeta' }, { amount: 100, method: 'efectivo' }];
+  // 1060 × 2.9% = 30.74 + 2 × 0.30 = 31.34; el efectivo no paga comisión
+  assert.equal(costoTarjeta(pagos, cfg), 31.34);
+  assert.equal(costoTarjeta(pagos, { ...cfg, tarjeta: undefined }), 0, 'una matriz sin tarjeta no resta nada');
+  assert.equal(costoTarjeta([], cfg), 0);
+
+  const linea = calcularLinea({ line_type: 'servicio', description: 'Trabajo', qty: 1, unit_cost: 500, unit_price: 1000 }, cfg);
+  const regla = { nombre: 'Bryan · Utilidad 40%', base: 'ganancia_producto', tasa: 0.4 };
+  const sin = calcularRentabilidad({ lineas: [linea], regla, margen: cfg.margen });
+  const con = calcularRentabilidad({ lineas: [linea], regla, margen: cfg.margen, costoTarjeta: 30 });
+  assert.equal(con.ventaProductos, sin.ventaProductos, 'el cliente paga lo mismo');
+  assert.equal(con.total, sin.total);
+  assert.equal(con.costoTarjeta, 30);
+  assert.equal(con.gananciaBruta, 470);
+  assert.equal(con.comision.base, 470, 'la comisión sobre ganancia se calcula después de restar la tarjeta');
+  assert.equal(con.comision.monto, 188);
+  assert.equal(con.contribucion, 282);
+  // Sobre venta neta, la tarjeta no cambia la comisión (solo baja la contribución)
+  const venta = calcularRentabilidad({ lineas: [linea], regla: { nombre: 'Ventas', base: 'venta_neta', tasa: 0.25 }, margen: cfg.margen, costoTarjeta: 30 });
+  assert.equal(venta.comision.monto, 250);
+  assert.equal(venta.contribucion, 1000 - 500 - 30 - 250);
 });
