@@ -98,7 +98,7 @@ test('prueba de envío y avisos automáticos: solo el dueño; los automáticos v
   assert.ok(ficha.activities.some((x) => /envío automático apagado/.test(x.status || '')));
   await conTwilio.duena.put('/mensajes/automatico', { activo: true });
   antes = recibidos.length;
-  await conTwilio.duena.post(`/jobs/${q.id}/status`, { status: 'calidad' });
+  await conTwilio.duena.post(`/jobs/${q.id}/status`, { status: 'produccion' });
   await conTwilio.duena.post(`/jobs/${q.id}/status`, { status: 'listo' });
   await new Promise((r) => setTimeout(r, 500));
   assert.equal(recibidos.length, antes + 1, 'automático prendido: sale el aviso');

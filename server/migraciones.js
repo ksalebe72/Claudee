@@ -59,6 +59,19 @@ export function aplicarMigraciones() {
     audit(null, 'usuarios', `nombre de ${u.username}`, u.name, 'Karol Salebe', String(u.id));
   });
   // Biblioteca de logos por cliente: se llena con los logos de las pruebas que ya existían
+  // De 7 a 5 etapas: «Esperando aprobación» pasa a Arte y «Control de calidad» a Producción (órdenes y reglas guardadas)
+  unaVez('etapas_cinco', () => {
+    const viejas = { aprobacion: 'arte', calidad: 'produccion' };
+    for (const [de, a] of Object.entries(viejas)) run("UPDATE jobs SET status = ? WHERE kind = 'order' AND status = ?", a, de);
+    for (const r of all('SELECT id, condition, params FROM automations')) {
+      const cond = { ...(r.condition || {}) };
+      const params = { ...(r.params || {}) };
+      let cambio = false;
+      for (const k of ['to', 'from']) if (viejas[cond[k]]) { cond[k] = viejas[cond[k]]; cambio = true; }
+      if (viejas[params.status]) { params.status = viejas[params.status]; cambio = true; }
+      if (cambio) run('UPDATE automations SET condition = ?, params = ? WHERE id = ?', JSON.stringify(cond), JSON.stringify(params), r.id);
+    }
+  });
   unaVez('logos_de_pruebas', () => logosDePruebasAnteriores(process.env.UPLOAD_DIR || resolve(dirname(fileURLToPath(import.meta.url)), 'uploads')));
   // Órdenes de Deco sin vendedor toman el de su cliente (las que ya tienen vendedor no se tocan)
   completarVendedoresDesdeClientes();

@@ -163,6 +163,7 @@ export function LineEditor({ idx, item, calc, products, editable, onChange, onRe
   const tipo = item.line_type || 'prenda';
   const set = (patch) => onChange(patch);
   const sm = useSanmarLinea(tipo === 'prenda' ? product : null, item.color, editable && !produccion && !!onImportSanmar);
+  const [abierto, setAbierto] = React.useState(false); // costo, precio manual y descuento a la vista
   const setDeco = (i, patch) => set({ decorations: item.decorations.map((d, j) => (j === i ? { ...d, ...patch } : d)) });
   // Tamaño estándar de la ubicación (Ajustes → Tarifas → DTF)
   const estandar = (ubic) => tamanosDtf.find((t) => String(t.ubicacion).trim().toLowerCase() === String(ubic || '').trim().toLowerCase());
@@ -207,6 +208,11 @@ export function LineEditor({ idx, item, calc, products, editable, onChange, onRe
   const tallas = calc?.prenda?.tallas || [];
   const ajustePct = Number(item.ajuste_pct) > 0 && item.price_mode !== 'manual' ? Math.round(Number(item.ajuste_pct) * 1000) / 10 : 0;
   const porTalla = Object.fromEntries(tallas.map((t) => [t.talla ?? '_', t]));
+  // Costo, precio manual y descuentos quedan plegados: se abren solos si hay algo que revisar o ya se usaron
+  const tieneLinea = !!(item.product_id || item.description);
+  const usaAvanzado = item.price_mode === 'manual' || Number(item.line_discount) > 0 || item.decorations.some((d) => d.manual_price !== '' && d.manual_price != null);
+  const faltaCosto = tieneLinea && (item.unit_cost === '' || item.unit_cost == null);
+  const avanzado = abierto || usaAvanzado || faltaCosto;
 
   return (
     <section className="card item">
@@ -253,7 +259,16 @@ export function LineEditor({ idx, item, calc, products, editable, onChange, onRe
         <div className="muted small nota-stock">Debajo de cada talla: inventario de SanMar en {item.color} (se actualiza cada 15 min).{Object.keys(item.sizes || {}).some((k) => (Number(item.sizes[k]) || 0) > (sm.stock.porTalla[k] ?? Infinity)) && <strong className="danger"> Hay tallas donde pides más de lo que SanMar tiene.</strong>}</div>
       )}
 
-      {!produccion && <div className="row gap wrap price-row">
+      {!produccion && !avanzado && (
+        <div className="row gap wrap price-row plegado">
+          <span className="muted small grow">
+            {calc?.manual ? <span className="badge tone-amber">precio manual</span> : tallas[0]?.fuente ? <>Precio automático · {String(tallas[0].fuente).replace(/ \+ ajuste.*$/, '')}</> : 'Precio automático'}
+            {ajustePct > 0 && <span className="badge tone-blue" title="Ajuste a la meta de margen"> 🎯 +{ajustePct}%</span>}
+          </span>
+          {editable && <button type="button" className="link-btn small" onClick={() => setAbierto(true)}>Ajustar costo, precio o descuento ▸</button>}
+        </div>
+      )}
+      {!produccion && avanzado && <div className="row gap wrap price-row">
         <label className="field mini-field"><span>Costo prenda</span>
           <input type="number" step="0.01" disabled={!editable} value={blank(item.unit_cost)} onChange={(e) => set({ unit_cost: e.target.value })} placeholder="desconocido" title="Costo del proveedor por pieza. Vacío = desconocido (nunca se toma como $0)." />
         </label>
@@ -272,10 +287,11 @@ export function LineEditor({ idx, item, calc, products, editable, onChange, onRe
           {ajustePct > 0 && <span className="badge tone-blue" title="Ajuste a la meta de margen: sube por igual la prenda y sus decoraciones"> 🎯 +{ajustePct}% ajuste a meta</span>}
           {item.override && <span className="badge tone-violet">excepción del producto</span>}
         </div>
+        {editable && abierto && !usaAvanzado && !faltaCosto && <button type="button" className="link-btn small" onClick={() => setAbierto(false)}>▴ Ocultar</button>}
       </div>}
 
       <div className="decos">
-        <div className="muted small">Decoración (sin markup de prendas)</div>
+        <div className="muted small">Decoración</div>
         {item.decorations.map((d, i) => {
           const dc = calc?.decoraciones?.[i];
           return (
@@ -290,7 +306,7 @@ export function LineEditor({ idx, item, calc, products, editable, onChange, onRe
               </>}
               {d.process === 'bordado' && <label className="inline">Puntadas <input type="number" step="500" min="0" className="mini" disabled={!editable} value={blank(d.stitches)} onChange={(e) => setDeco(i, { stitches: e.target.value })} placeholder="opc." /></label>}
               {d.process === 'heat_transfer' && <label className="inline">Hojas/pz <input type="number" step="0.25" min="0" className="mini" disabled={!editable} value={blank(d.sheets ?? 1)} onChange={(e) => setDeco(i, { sheets: e.target.value })} /></label>}
-              {!produccion && <label className="inline" title="Precio por pieza a mano (queda marcado como manual)">$ man. <input type="number" step="0.01" className="mini" disabled={!editable} value={blank(d.manual_price)} onChange={(e) => setDeco(i, { manual_price: e.target.value })} placeholder="auto" /></label>}
+              {!produccion && avanzado && <label className="inline" title="Precio por pieza a mano (queda marcado como manual)">$ man. <input type="number" step="0.01" className="mini" disabled={!editable} value={blank(d.manual_price)} onChange={(e) => setDeco(i, { manual_price: e.target.value })} placeholder="auto" /></label>}
               <span className="small deco-calc">
                 {dc && produccion && dc.detalle && <div className="muted">{String(dc.detalle).replace(/ · \d+ hoja.*$/, '').replace(/ · (1ª ubicación|ubicación adicional)/, '')}</div>}
                 {dc && !produccion && <>{pend(dc.precioPieza)}/pz · costo {pend(dc.costoPieza)}{dc.manual && <span className="badge tone-amber">manual</span>}{dc.detalle && <div className="muted">{dc.detalle}</div>}</>}
@@ -301,21 +317,17 @@ export function LineEditor({ idx, item, calc, products, editable, onChange, onRe
         })}
         <datalist id="locations">{LOCATIONS.map((l) => <option key={l} value={l} />)}</datalist>
         {editable && (
-          <div className="row gap">
+          <div className="row gap wrap combos-deco">
+            {COMBOS_DECORACION.map((c) => (
+              <button key={c.nombre} type="button" className="chip" title="Agrega la decoración ya con su ubicación y tamaño estándar"
+                onClick={() => set({ decorations: [...item.decorations, ...c.decoraciones.map((d) => ({ ...d, ...conTamano(d, d.location) }))] })}>{c.nombre}</button>
+            ))}
+            <span className="muted small">u otra:</span>
             {Object.entries(PROCESOS).map(([k, v]) => (
               <button key={k} type="button" className="link-btn" onClick={() => {
                 const location = item.decorations.length ? 'Espalda' : 'Frente';
                 set({ decorations: [...item.decorations, { process: k, location, ...conTamano({ process: k }, location), ...(k === 'heat_transfer' ? { sheets: 1 } : {}) }] });
               }}>+ {v}</button>
-            ))}
-          </div>
-        )}
-        {editable && (
-          <div className="row gap wrap combos-deco">
-            <span className="muted small">De un toque:</span>
-            {COMBOS_DECORACION.map((c) => (
-              <button key={c.nombre} type="button" className="chip" title="Agrega la decoración ya con su ubicación y tamaño estándar"
-                onClick={() => set({ decorations: [...item.decorations, ...c.decoraciones.map((d) => ({ ...d, ...conTamano(d, d.location) }))] })}>{c.nombre}</button>
             ))}
           </div>
         )}

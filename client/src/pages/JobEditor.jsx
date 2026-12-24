@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { api, fileToDataUrl } from '../api.js';
 import { money, fmtDate, fmtDateTime, label, today, useLoad } from '../utils.js';
 import { Badge, Field, PageHeader, useMeta, useToast } from '../components/ui.jsx';
+import { Semaforo } from '../components/FinancePanels.jsx';
 import { calcularLinea, calcularRentabilidad, costoTarjeta } from '../../../shared/pricing.js';
 import ProofDesigner from '../components/designer/ProofDesigner.jsx';
 import { LineEditor, emptyPrenda, emptyDiseno, lineaDigitalizado, esDigitalizado, snapshotFromProduct } from '../components/JobLines.jsx';
@@ -44,7 +45,7 @@ function tituloAutomatico(job, contacts) {
 
 export default function JobEditor() {
   const { id } = useParams();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const nav = useNavigate();
   const ubicacion = useLocation();
   const meta = useMeta();
@@ -69,6 +70,7 @@ export default function JobEditor() {
   const [redactar, setRedactar] = useState(false);
   const [masOpciones, setMasOpciones] = useState(false);
   const [pedidoAntes, setPedidoAntes] = useState(false);
+  const [verEnvio, setVerEnvio] = useState(false); // envío, descuento y costos extra (plegados si están vacíos)
   const [borradorDiseno, setBorradorDiseno] = useState(null); // diseño en curso del decorador (se conserva al cerrarlo)
 
   const reload = () => api.get(`/jobs/${id}`).then((j) => { setJob(j); setDirty(false); });
@@ -135,13 +137,14 @@ export default function JobEditor() {
 
   const isOrder = job.kind === 'order';
   const logistica = user.role === 'logistica'; // ve la orden y mueve producción; sin precios de costo ni márgenes
-  const editable = !logistica && (!id || job.kind === 'quote' || ['arte', 'aprobacion'].includes(job.status));
+  const editable = !logistica && (!id || job.kind === 'quote' || job.status === 'arte');
   const fin = dirty || !job.finanzas ? { ...finPreview, aprobacion: { requerida: finPreview.aprobacionRequerida, otorgada: job.margin_approval, ok: !finPreview.aprobacionRequerida || (job.margin_approval && ({ gerencia: 1, duena: 2 })[job.margin_approval.nivel] >= ({ gerencia: 1, duena: 2 })[finPreview.aprobacionRequerida]) } } : job.finanzas;
   const portalUrl = job.token ? `${location.origin}/portal/${job.token}` : null;
   const tarifaVieja = id && job.kind === 'quote' && tarifas && job.pricing_version_id && job.pricing_version_id !== tarifas.id;
   const finanzasRol = ['finanzas', 'duena'].includes(user.role);
 
   const set = (patch) => { setJob((j) => ({ ...j, ...patch })); setDirty(true); };
+  const irA = (t) => setParams((p) => { const n = new URLSearchParams(p); if (t === 'pedido') n.delete('tab'); else n.set('tab', t); return n; }, { replace: true });
   const setItem = (idx, patch) => set({ items: job.items.map((it, i) => (i === idx ? { ...it, ...patch } : it)) });
 
   async function save({ abrirDecorador = false } = {}) {
@@ -173,6 +176,21 @@ export default function JobEditor() {
     await api.del(`/jobs/${job.id}`);
     nav(isOrder ? '/ordenes' : '/cotizaciones');
   }
+  /** El cliente aprobó por otro lado: se marca aprobada y queda como orden (aunque la automatización esté apagada). */
+  async function aprobarYConvertir() {
+    try {
+      if (dirty && !(await save())) return;
+      let j = await api.post(`/jobs/${job.id}/approve`, { approved: true });
+      if (j.kind !== 'order') j = await api.post(`/jobs/${job.id}/convert`);
+      setJob(j); setDirty(false); irA('pedido'); notify(`Orden ${j.order_number} creada`);
+    } catch (e) { notify(e.message, true); }
+  }
+  async function decidirPrueba(p, status) {
+    const comment = status === 'rechazada' ? prompt('¿Qué cambios pidió el cliente?') : '';
+    if (comment === null) return;
+    try { setJob(await api.post(`/proofs/${p.id}/decision`, { status, comment })); notify(status === 'aprobada' ? 'Prueba aprobada' : 'Cambios anotados'); } catch (e) { notify(e.message, true); }
+  }
+  function imprimir() { irA('pedido'); setTimeout(() => window.print(), 60); }
   async function setInvoiceDate(v) {
     try { setJob(await api.put(`/jobs/${job.id}`, { invoice_date: v })); notify('Fecha de factura actualizada'); } catch (e) { notify(e.message, true); }
   }
@@ -246,6 +264,17 @@ export default function JobEditor() {
     items: job.items.map((it) => { const p = products.find((x) => x.id === Number(it.product_id)); return p ? { ...it, product_sku: it.product_sku ?? p.sku, product_supplier: it.product_supplier ?? p.supplier, product_category: it.product_category ?? p.category, product_name: it.product_name ?? p.name } : it; }),
   };
 
+  // Pestañas de una cotización u orden guardada; Finanzas solo para el dueño y la administración
+  const verFinanzas = !logistica && user.role !== 'ventas';
+  const pestanas = id ? [
+    ['pedido', 'Pedido'],
+    !logistica && ['arte', `Arte${job.proofs?.length ? ` · v${job.proofs[0].version}` : ''}`],
+    isOrder && ['produccion', 'Producción'],
+    !logistica && ['cobro', job.balance > 0 && isOrder ? `Cobro · ${money(job.balance)}` : 'Cobro'],
+    verFinanzas && ['finanzas', 'Finanzas'],
+  ].filter(Boolean) : [];
+  const tab = pestanas.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'pedido';
+  const verEnvioCard = verEnvio || Number(job.shipping_charged) > 0 || (job.shipping_cost !== '' && job.shipping_cost != null) || Number(job.discount) > 0 || (job.extra_costs || []).length > 0 || !!job.tax_exempt;
   const contactOpps = (opps || []).filter((o) => o.contact_id === Number(job.contact_id));
   const docNumber = isOrder ? job.order_number : job.number;
   const bloqueado = !fin.aprobacion.ok;
@@ -254,11 +283,19 @@ export default function JobEditor() {
     <div className="job-editor">
       <PageHeader title={id ? `${docNumber} · ${job.title}` : 'Nueva cotización'} subtitle={id && <>{isOrder ? `De la cotización ${job.number}` : 'Cotización'} · <Badge status={job.status} /> · tarifas v{job.pricing_version_id}</>}>
         {!logistica && <button className="btn primary" onClick={() => abrirDecorador()} title="Abre el decorador aquí mismo: pon el logo, las tallas y pásalo a la cotización">🎨 Decorador</button>}
-        {id && !logistica && meta.integrations?.ia && <button className="btn ia-btn" onClick={() => setRedactar(true)}>✨ Redactar mensaje</button>}
-        {id && <button className="btn" onClick={() => window.print()}>Imprimir</button>}
-        {id && !logistica && <button className="btn" onClick={duplicate}>Duplicar</button>}
-        {id && !logistica && <button className="btn danger-ghost" onClick={remove}>Eliminar</button>}
         {!logistica && <button className="btn primary" onClick={save} disabled={!dirty && !!id}>{dirty || !id ? 'Guardar' : 'Guardado ✓'}</button>}
+        {id && (
+          <details className="menu-mas">
+            <summary className="btn" aria-label="Más acciones">Más ▾</summary>
+            <div className="menu-mas-lista" onClick={(e) => e.currentTarget.parentElement.removeAttribute('open')}>
+              <button onClick={imprimir}>🖨 Imprimir</button>
+              {!logistica && meta.integrations?.ia && <button onClick={() => setRedactar(true)}>✨ Redactar mensaje</button>}
+              {portalUrl && <a href={portalUrl} target="_blank" rel="noreferrer">↗ Ver portal del cliente</a>}
+              {!logistica && <button onClick={duplicate}>⧉ Duplicar</button>}
+              {!logistica && <button className="danger" onClick={remove}>🗑 Eliminar</button>}
+            </div>
+          </details>
+        )}
       </PageHeader>
 
       {tarifaVieja && (
@@ -267,32 +304,17 @@ export default function JobEditor() {
         </div>
       )}
 
-      {id && !isOrder && (
-        <div className="action-bar">
-          <span>Siguiente paso:</span>
-          {job.status === 'borrador' && <button className="btn primary" disabled={bloqueado} onClick={() => act('send', {}, 'Cotización marcada como enviada. Comparte el enlace con el cliente.')}>Marcar como enviada</button>}
-          {['borrador', 'enviada'].includes(job.status) && <button className="btn" onClick={() => act('approve', { approved: true }, 'Cotización aprobada')}>Marcar aprobada</button>}
-          {['borrador', 'enviada'].includes(job.status) && <button className="btn" onClick={() => act('approve', { approved: false }, 'Cotización rechazada')}>Marcar rechazada</button>}
-          {job.status !== 'rechazada' && <button className="btn" disabled={bloqueado} onClick={() => act('convert', {}, 'Convertida en orden')}>Convertir en orden</button>}
-          {bloqueado && <span className="danger small">Requiere aprobación de margen</span>}
-          {portalUrl && <CopyLink url={portalUrl} notify={notify} />}
+      <SiguientePaso job={job} id={id} isOrder={isOrder} pendientes={pendientes} bloqueado={bloqueado} logistica={logistica} verFinanzas={verFinanzas}
+        portalUrl={portalUrl} notify={notify} act={act} save={save} irA={irA} duplicate={duplicate} aprobarYConvertir={aprobarYConvertir}
+        abrirDecorador={() => abrirDecorador()} decidirPrueba={decidirPrueba} estados={meta.orderStatuses} />
+
+      {pestanas.length > 1 && (
+        <div className="tabs big pestanas-trabajo" role="tablist">
+          {pestanas.map(([k, txt]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => irA(k)}>{txt}</button>)}
         </div>
       )}
 
-      {isOrder && (
-        <div className="stepper">
-          {meta.orderStatuses.map((s, i) => {
-            const cur = meta.orderStatuses.indexOf(job.status);
-            return (
-              <button key={s} className={`step ${i < cur ? 'past' : ''} ${i === cur ? 'current' : ''}`} onClick={() => act('status', { status: s }, `Estado: ${label(s)}`)}>
-                <span className="step-n">{i + 1}</span>{label(s)}
-              </button>
-            );
-          })}
-          {portalUrl && <CopyLink url={portalUrl} notify={notify} />}
-        </div>
-      )}
-
+      {tab === 'pedido' && (
       <div className="job-grid">
         <div className="stack">
           <section className="card encabezado-cot">
@@ -318,11 +340,6 @@ export default function JobEditor() {
                     <option value="">— Sin vendedor —</option>
                     {vendedores.filter((v) => v.active).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
                   </select>
-                </Field>
-              )}
-              {isOrder && (
-                <Field label="Fecha de factura">
-                  <input type="date" value={job.invoice_date || ''} disabled={!finanzasRol} onChange={(e) => setInvoiceDate(e.target.value)} title="Solo Finanzas o el dueño" />
                 </Field>
               )}
             </div>
@@ -381,8 +398,11 @@ export default function JobEditor() {
             </div>
           )}
 
-          {!logistica && <EnvioCostosCard job={job} set={set} editable={editable || finanzasRol} />}
-          {!logistica && masOpciones && <VendedorCard job={job} set={set} vendedores={vendedores} reglas={reglas} editable={(editable || finanzasRol) && user.role !== 'ventas'} />}
+          {!logistica && verEnvioCard && <EnvioCostosCard job={job} set={set} editable={editable || finanzasRol} />}
+          {!logistica && !verEnvioCard && (editable || finanzasRol) && (
+            <button type="button" className="link-btn envio-plegado" onClick={() => setVerEnvio(true)}>+ Envío, descuento global, exento de impuesto o costos extra</button>
+          )}
+          {!logistica && !id && masOpciones && <VendedorCard job={job} set={set} vendedores={vendedores} reglas={reglas} editable={(editable || finanzasRol) && user.role !== 'ventas'} />}
 
           <section className="card">
             <Field label="Notas (visibles para el cliente y producción)"><textarea rows={3} disabled={logistica} value={job.notes || ''} onChange={(e) => set({ notes: e.target.value })} /></Field>
@@ -391,26 +411,13 @@ export default function JobEditor() {
 
         <div className="stack sticky">
           {!logistica && <FaltaPorCompletar pendientes={pendientes} />}
-          {id && isOrder && <ProduccionExternaCard job={job} notify={notify} onUpdated={reload} />}
-          {id && !logistica && <Proofs job={job} setJob={setJob} notify={notify} onDesign={abrirDecorador} />}
           {editable && (
             <div className="row gap ajuste-meta">
               <button className="btn" onClick={ajustarAMeta} title="Sube los precios automáticos lo justo para llegar a la meta, ya contando la comisión del vendedor">🎯 Ajustar a {Math.round(cfg.margen.objetivo * 100)}%</button>
               {job.items.some((it) => Number(it.ajuste_pct) > 0) && <button className="link-btn" onClick={quitarAjuste}>Quitar ajuste</button>}
             </div>
           )}
-          {!logistica && <RentabilidadCard fin={fin} preview={dirty} margen={cfg.margen} user={user} jobId={job.id} notify={notify} onUpdated={reload} />}
-          {id && isOrder && !logistica && (
-            <section className="card">
-              <h3>Cobro</h3>
-              <div className="row between"><span>Pagado</span><span className="ok">{money(job.finanzas?.cobro?.pagado)}</span></div>
-              <div className="row between"><span>Saldo</span><strong className={job.finanzas?.cobro?.saldo > 0 ? 'danger' : 'ok'}>{money(job.finanzas?.cobro?.saldo)}</strong></div>
-              <div className="muted small">{job.finanzas?.cobro?.completo ? `Cobrada al 100% el ${fmtDate(job.finanzas.cobro.fechaCobroCompleto)}` : 'Aún no está cobrada al 100%'}</div>
-            </section>
-          )}
-          {id && !logistica && <Payments job={job} setJob={setJob} notify={notify} deposit={meta.settings.deposit_pct} canDelete={finanzasRol} />}
-          {id && isOrder && !logistica && <CostosRealesCard job={job} user={user} onUpdated={reload} notify={notify} />}
-          {id && isOrder && !logistica && <CreditosCard job={job} user={user} onUpdated={reload} notify={notify} />}
+          {!logistica && <ResumenCard fin={fin} job={job} preview={dirty} saved={!!id} verFinanzas={verFinanzas && !!id} esVendedor={user.role === 'ventas'} irA={irA} />}
           {id && job.contact && (
             <section className="card">
               <h3>Cliente</h3>
@@ -422,6 +429,56 @@ export default function JobEditor() {
           )}
         </div>
       </div>
+      )}
+
+      {tab === 'arte' && (
+        <div className="tab-panel una">
+          <Proofs job={job} setJob={setJob} notify={notify} onDesign={abrirDecorador} />
+        </div>
+      )}
+
+      {tab === 'produccion' && (
+        <div className="tab-panel dos">
+          <HojaProduccion job={job} />
+          <ProduccionExternaCard job={job} notify={notify} onUpdated={reload} />
+        </div>
+      )}
+
+      {tab === 'cobro' && (
+        <div className="tab-panel dos">
+          <div className="stack">
+            <section className="card totals">
+              <h3>Cobro</h3>
+              <div className="row between"><span>Total</span><strong>{money(job.total)}</strong></div>
+              <div className="row between"><span>Pagado</span><span className="ok">{money(job.paid)}</span></div>
+              <div className="row between total"><span>Saldo</span><strong className={job.balance > 0 ? 'danger' : 'ok'}>{money(job.balance)}</strong></div>
+              {isOrder && <div className="muted small">{job.finanzas?.cobro?.completo ? `Cobrada al 100% el ${fmtDate(job.finanzas.cobro.fechaCobroCompleto)}` : 'Aún no está cobrada al 100%'}</div>}
+              {isOrder && (
+                <Field label="Fecha de factura">
+                  <input type="date" value={job.invoice_date || ''} disabled={!finanzasRol} onChange={(e) => setInvoiceDate(e.target.value)} title="Solo Finanzas o el dueño" />
+                </Field>
+              )}
+            </section>
+          </div>
+          <Payments job={job} setJob={setJob} notify={notify} deposit={meta.settings.deposit_pct} canDelete={finanzasRol} />
+        </div>
+      )}
+
+      {tab === 'finanzas' && (
+        <div className="tab-panel dos">
+          <div className="stack">
+            <RentabilidadCard fin={fin} preview={dirty} margen={cfg.margen} user={user} jobId={job.id} notify={notify} onUpdated={reload} />
+            <VendedorCard job={job} set={set} vendedores={vendedores} reglas={reglas} editable={(editable || finanzasRol) && user.role !== 'ventas'} />
+            {dirty && <button className="btn primary" onClick={save}>Guardar cambios</button>}
+          </div>
+          <div className="stack">
+            {isOrder && <CostosRealesCard job={job} user={user} onUpdated={reload} notify={notify} />}
+            {isOrder && <CreditosCard job={job} user={user} onUpdated={reload} notify={notify} />}
+            {!isOrder && <p className="muted small">Los costos reales y los créditos se registran cuando ya es orden.</p>}
+          </div>
+        </div>
+      )}
+
       {pedidoAntes && <PedidoAntesModal contactId={job.contact_id} jobId={id} onAdd={agregarPedidoAntes} onClose={() => setPedidoAntes(false)} />}
       {redactar && <RedactarIAModal job={job} notify={notify} onClose={() => setRedactar(false)} />}
       {designer && (
@@ -436,15 +493,6 @@ export default function JobEditor() {
       )}
       {toast}
     </div>
-  );
-}
-
-function CopyLink({ url, notify }) {
-  return (
-    <span className="row gap">
-      <button className="btn" onClick={() => { navigator.clipboard?.writeText(url); notify('Enlace del portal copiado'); }}>Copiar enlace del cliente</button>
-      <a className="btn ghost" href={url} target="_blank" rel="noreferrer">Ver portal ↗</a>
-    </span>
   );
 }
 
@@ -542,6 +590,160 @@ function Payments({ job, setJob, notify, deposit, canDelete }) {
           <li key={p.id}><span>{fmtDate(p.paid_at)}</span><span>{p.method}{p.reference ? ` · ${p.reference}` : ''}</span><strong>{money(p.amount)}</strong>{canDelete && <button className="icon-btn" onClick={() => remove(p)}>×</button>}</li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+const ETAPAS_COTIZACION = [['borrador', 'Armar'], ['enviada', 'Enviada al cliente'], ['aprobada', 'Aprobada'], ['orden', 'Orden']];
+
+/**
+ * Una sola caja arriba que dice qué toca ahora y trae el botón que lo hace.
+ * Las etapas siguen visibles (y en una orden se pueden mover a mano), pero lo normal es seguir el botón grande.
+ */
+function SiguientePaso({ job, id, isOrder, pendientes, bloqueado, logistica, verFinanzas, portalUrl, notify, act, save, irA, duplicate, aprobarYConvertir, abrirDecorador, decidirPrueba, estados }) {
+  const copiarEnlace = () => { if (portalUrl) { navigator.clipboard?.writeText(portalUrl); notify('Enlace del cliente copiado'); } };
+  const copiar = portalUrl && { label: '🔗 Copiar enlace del cliente', onClick: copiarEnlace };
+  const etapa = (s, txt) => ({ label: txt, onClick: () => act('status', { status: s }, `Orden en: ${label(s)}`) });
+  const falta = pendientes.slice(0, 3).join(' · ') + (pendientes.length > 3 ? ` · y ${pendientes.length - 3} más` : '');
+  let p;
+
+  if (!id) {
+    p = pendientes.length ? { titulo: 'Arma la cotización', detalle: `Falta: ${falta}` } : { titulo: 'Todo listo: guarda la cotización', acciones: [{ label: 'Guardar', primary: true, onClick: () => save() }] };
+  } else if (!isOrder) {
+    if (bloqueado) {
+      p = { tono: 'alerta', titulo: 'Necesita aprobación de margen', detalle: 'La contribución quedó bajo el mínimo. Hasta aprobarla no se puede enviar ni hacer orden.', acciones: verFinanzas ? [{ label: 'Revisar en Finanzas', primary: true, onClick: () => irA('finanzas') }] : [] };
+    } else if (job.status === 'borrador') {
+      p = pendientes.length
+        ? { titulo: 'Completa la cotización', detalle: `Falta: ${falta}` }
+        : {
+          titulo: 'Mándasela al cliente', detalle: 'Copia el enlace y envíaselo. Cuando la apruebe en el portal, se hace orden sola.',
+          acciones: [
+            { label: '🔗 Copiar enlace y marcar enviada', primary: true, onClick: async () => { copiarEnlace(); await act('send', {}, 'Enlace copiado · cotización enviada'); } },
+            { label: 'El cliente ya aprobó → hacer orden', onClick: aprobarYConvertir },
+          ],
+        };
+    } else if (job.status === 'enviada') {
+      p = {
+        titulo: 'Esperando respuesta del cliente', detalle: 'Si te respondió por teléfono o mensaje, márcalo aquí.',
+        acciones: [{ label: '✓ Aprobó → hacer orden', primary: true, onClick: aprobarYConvertir }, copiar, { label: 'Rechazó', onClick: () => act('approve', { approved: false }, 'Cotización rechazada') }],
+      };
+    } else if (job.status === 'aprobada') {
+      p = { titulo: 'Cotización aprobada', acciones: [{ label: 'Hacer orden', primary: true, onClick: () => act('convert', {}, 'Convertida en orden') }] };
+    } else {
+      p = { titulo: 'El cliente rechazó esta cotización', detalle: 'Duplícala para mandarle otra versión.', acciones: [{ label: '⧉ Duplicar', primary: true, onClick: duplicate }] };
+    }
+  } else {
+    const prueba = job.proofs?.[0]; // la más reciente
+    const anticipo = !logistica && !(job.paid > 0) && job.total > 0 && { label: '💵 Registrar anticipo', onClick: () => irA('cobro') };
+    const cobrar = !logistica && { label: '💵 Registrar pago', primary: true, onClick: () => irA('cobro') };
+    if (job.status === 'arte') {
+      if (!prueba || prueba.status === 'rechazada') {
+        p = {
+          titulo: prueba ? `El cliente pidió cambios a la prueba v${prueba.version}` : 'Haz la prueba de arte',
+          detalle: prueba?.customer_comment ? `«${prueba.customer_comment}»` : 'Diséñala en el decorador o sube un archivo terminado; el cliente la aprueba con su enlace.',
+          acciones: logistica ? [] : [{ label: '🎨 Abrir decorador', primary: true, onClick: abrirDecorador }, { label: 'Subir archivo', onClick: () => irA('arte') }, anticipo],
+        };
+      } else if (prueba.status === 'pendiente') {
+        p = {
+          titulo: `Esperando que el cliente apruebe la prueba v${prueba.version}`, detalle: 'Mándale el enlace. Si te aprobó por teléfono o mensaje, márcalo aquí.',
+          acciones: logistica ? [] : [{ ...copiar, primary: true }, { label: '✓ Aprobó', onClick: () => decidirPrueba(prueba, 'aprobada') }, { label: 'Pidió cambios', onClick: () => decidirPrueba(prueba, 'rechazada') }, anticipo],
+        };
+      } else {
+        p = { titulo: 'Arte aprobado: pide las prendas', acciones: [{ ...etapa('compras', 'Pasar a pedido de blanks'), primary: true }, anticipo] };
+      }
+    } else if (job.status === 'compras') {
+      p = { titulo: 'Pide las prendas (blanks)', detalle: 'Cuando lleguen, pásala a producción.', acciones: [{ ...etapa('produccion', 'Llegaron → a producción'), primary: true }, { label: 'Hoja de producción', onClick: () => irA('produccion') }] };
+    } else if (job.status === 'produccion') {
+      p = { titulo: 'Producir y revisar calidad', detalle: 'Revisa cantidades, tallas y ubicaciones antes de marcarla lista.', acciones: [{ ...etapa('listo', '✓ Lista para entrega'), primary: true }, { label: 'Hoja de producción', onClick: () => irA('produccion') }] };
+    } else if (job.status === 'listo') {
+      p = job.balance > 0 && !logistica
+        ? { titulo: `Cobra el saldo (${money(job.balance)}) y entrégala`, acciones: [cobrar, etapa('entregado', 'Marcar entregada')] }
+        : { titulo: 'Entrégala al cliente', acciones: [{ ...etapa('entregado', '✓ Marcar entregada'), primary: true }] };
+    } else {
+      p = job.balance > 0 && !logistica
+        ? { tono: 'alerta', titulo: `Entregada · falta cobrar ${money(job.balance)}`, acciones: [cobrar] }
+        : { tono: 'ok', titulo: 'Orden terminada ✓', detalle: 'Entregada y cobrada.' };
+    }
+  }
+  const acciones = (p.acciones || []).filter(Boolean);
+
+  const cur = isOrder ? estados.indexOf(job.status) : ETAPAS_COTIZACION.findIndex(([k]) => k === (job.status === 'rechazada' ? 'enviada' : job.status));
+  return (
+    <section className={`siguiente-paso ${p.tono || ''}`}>
+      <ol className="etapas">
+        {isOrder
+          ? estados.map((s, i) => (
+            <li key={s}>
+              <button type="button" className={`step ${i < cur ? 'past' : ''} ${i === cur ? 'current' : ''}`} title="Mover la orden a esta etapa" onClick={() => i !== cur && act('status', { status: s }, `Orden en: ${label(s)}`)}>
+                <span className="step-n">{i < cur ? '✓' : i + 1}</span>{label(s)}
+              </button>
+            </li>
+          ))
+          : ETAPAS_COTIZACION.map(([k, txt], i) => (
+            <li key={k}><span className={`step ${id && i < cur ? 'past' : ''} ${(id ? i === cur : i === 0) ? 'current' : ''}`}><span className="step-n">{id && i < cur ? '✓' : i + 1}</span>{txt}</span></li>
+          ))}
+      </ol>
+      <div className="sp-fila">
+        <div className="sp-texto">
+          <span className="sp-kicker">Siguiente paso</span>
+          <strong>{p.titulo}</strong>
+          {p.detalle && <span className="muted small">{p.detalle}</span>}
+        </div>
+        {acciones.length > 0 && (
+          <div className="sp-acciones">
+            {acciones.map((a) => <button key={a.label} type="button" className={`btn ${a.primary ? 'primary' : ''}`} onClick={a.onClick}>{a.label}</button>)}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** Lo esencial de la plata junto a las prendas: total, margen y saldo. El detalle está en la pestaña Finanzas. */
+function ResumenCard({ fin, job, preview, saved, verFinanzas, esVendedor, irA }) {
+  const c = fin.comision;
+  return (
+    <section className="card totals resumen-card">
+      <div className="row between"><h3>Resumen</h3><Semaforo fin={fin} small /></div>
+      {preview && saved && <p className="muted small">Con cambios sin guardar.</p>}
+      <div className="row between"><span>Subtotal</span><span>{money(fin.ingresoSinImpuesto)}</span></div>
+      <div className="row between"><span>Impuesto</span><span>{money(fin.impuesto)}</span></div>
+      <div className="row between total"><span>Total</span><span>{money(fin.total)}</span></div>
+      {saved && job.paid > 0 && <div className="row between"><span>Saldo</span><strong className={job.balance > 0 ? 'danger' : 'ok'}>{money(job.balance)}</strong></div>}
+      {fin.contribucionPct != null && <div className="row between small"><span>Contribución</span><span>{money(fin.contribucion)} ({fin.contribucionPct}%)</span></div>}
+      {esVendedor && c?.monto != null && <div className="row between small"><span>Tu comisión</span><span>{money(c.monto)}</span></div>}
+      {fin.aprobacion && !fin.aprobacion.ok && <p className="danger small">Margen bajo el mínimo: necesita aprobación.</p>}
+      {verFinanzas && <button type="button" className="link-btn small" onClick={() => irA('finanzas')}>Ver rentabilidad y comisión →</button>}
+    </section>
+  );
+}
+
+/** Lo que producción necesita en una sola vista: prenda, color, tallas y decoraciones. */
+function HojaProduccion({ job }) {
+  const prendas = job.items.filter((it) => (it.line_type || 'prenda') === 'prenda');
+  const total = prendas.reduce((a, it) => a + (Number(it.qty) || Object.values(it.sizes || {}).reduce((x, n) => x + (Number(n) || 0), 0)), 0);
+  return (
+    <section className="card hoja-produccion">
+      <div className="row between"><h3>Hoja de producción</h3><span className="muted small">{total} piezas{job.due_date ? ` · entrega ${fmtDate(job.due_date)}` : ''}</span></div>
+      {!prendas.length && <p className="muted">Esta orden no tiene prendas.</p>}
+      <ol className="hoja-lineas">
+        {prendas.map((it, i) => {
+          const tallas = Object.entries(it.sizes || {}).filter(([, n]) => Number(n) > 0);
+          return (
+            <li key={i}>
+              <strong>{it.product_sku ? `${it.product_sku} · ` : ''}{it.description}{it.color ? ` · ${it.color}` : ''}</strong>
+              <div className="hoja-tallas">{tallas.length ? tallas.map(([t, n]) => <span key={t} className="chip">{t} <b>{n}</b></span>) : <span className="chip">Cant. <b>{it.qty || 0}</b></span>}</div>
+              <ul className="hoja-decos">
+                {(it.decorations || []).map((d, j) => (
+                  <li key={j}>{PROCESOS[d.process] || d.process} · {d.location || 'sin ubicación'}{d.width && d.height ? ` · ${d.width}×${d.height}"` : ''}{d.stitches ? ` · ${Number(d.stitches).toLocaleString('en-US')} puntadas` : ''}</li>
+                ))}
+                {!(it.decorations || []).length && <li className="muted">Sin decoración</li>}
+              </ul>
+            </li>
+          );
+        })}
+      </ol>
+      {job.notes && <p className="small"><strong>Notas:</strong> {job.notes}</p>}
     </section>
   );
 }

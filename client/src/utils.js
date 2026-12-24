@@ -28,7 +28,7 @@ export const LABELS = {
   // cotizaciones
   borrador: 'Borrador', enviada: 'Enviada', aprobada: 'Aprobada', rechazada: 'Rechazada',
   // órdenes
-  arte: 'Arte', aprobacion: 'Esperando aprobación', compras: 'Pedido de blanks', produccion: 'En producción', calidad: 'Control de calidad', listo: 'Listo para entrega', entregado: 'Entregado',
+  arte: 'Arte y aprobación', aprobacion: 'Esperando aprobación', compras: 'Pedido de blanks', produccion: 'En producción', calidad: 'Control de calidad', listo: 'Listo para entrega', entregado: 'Entregado',
   // pruebas
   pendiente: 'Pendiente',
 };

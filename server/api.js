@@ -24,7 +24,10 @@ mkdirSync(UPLOAD_DIR, { recursive: true });
 
 export const OPP_STAGES = ['nuevo', 'contactado', 'cotizado', 'negociacion', 'ganado', 'perdido'];
 export const QUOTE_STATUSES = ['borrador', 'enviada', 'aprobada', 'rechazada'];
-export const ORDER_STATUSES = ['arte', 'aprobacion', 'compras', 'produccion', 'calidad', 'listo', 'entregado'];
+// 5 etapas (pedido del dueño): «Arte» incluye esperar la aprobación del cliente y «Producción» incluye el control de calidad.
+export const ORDER_STATUSES = ['arte', 'compras', 'produccion', 'listo', 'entregado'];
+// Etapas que ya no existen: reglas o llamadas viejas que las usen caen en la etapa que las absorbió.
+export const ETAPAS_ANTERIORES = { aprobacion: 'arte', calidad: 'produccion' };
 
 const api = express.Router();
 const wrap = (fn) => (req, res) => {
@@ -121,6 +124,7 @@ function moveOpportunity(id, stage) {
 }
 
 export function setOrderStatus(id, status) {
+  status = ETAPAS_ANTERIORES[status] || status;
   const job = get('SELECT * FROM jobs WHERE id = ?', id);
   if (!job || job.kind !== 'order' || job.status === status) return;
   if (!ORDER_STATUSES.includes(status)) throw fail(400, 'Estado inválido');
@@ -625,7 +629,6 @@ api.post('/jobs/:id/proofs', express.json({ limit: '20mb' }), wrap((req) => {
   const pid = insert('proofs', { job_id: job.id, version, file_url: fileUrl, note: note || null, design: design ? JSON.stringify(design) : null });
   if (design) guardarLogosDeDiseno(job.contact_id, design, UPLOAD_DIR); // los logos usados quedan en la biblioteca del cliente
   logSystem(job, `Prueba de arte v${version} subida`);
-  if (job.kind === 'order' && job.status === 'arte') setOrderStatus(job.id, 'aprobacion');
   const base = `${req.protocol}://${req.get('host')}`;
   fire('proof.uploaded', { job: { ...job, link: `${base}/portal/${job.token}` }, proof: { id: pid, version }, contact: contactById(job.contact_id) });
   return loadJob(job.id);

@@ -283,8 +283,8 @@ function avanzar(po, estado, quien, nota) {
     if (estado === 'recibido') cambiarEstado(po, 'recibido', { received_at: ahora(), ...(nota ? { nota_taller: txt(nota, 500) } : {}) });
     else {
       cambiarEstado(po, 'terminado', { done_at: ahora(), received_at: po.received_at || ahora(), ...(nota ? { nota_taller: txt(nota, 500) } : {}) });
-      // El taller terminó: la orden pasa a Calidad y queda una tarea para revisarla
-      setOrderStatus(job.id, 'calidad');
+      // El taller terminó: la orden sigue en Producción (incluye el control de calidad) y queda una tarea para revisarla
+      setOrderStatus(job.id, 'produccion');
       insert('tasks', { title: `Revisar ${job.order_number}: el taller terminó el ${po.numero}`, due_date: new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), job_id: job.id, contact_id: job.contact_id || null });
     }
     logSystem(job, `${po.numero}: ${estado === 'recibido' ? 'recibido' : 'terminado'} (${quien})${nota ? ` · ${txt(nota, 200)}` : ''}`);

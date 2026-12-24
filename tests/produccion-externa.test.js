@@ -106,12 +106,12 @@ test('el taller abre su enlace: ve instrucciones, artes y su pago, nunca al clie
   assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
   assert.equal((await logi.call('GET', `/po/${orden.po.id}/pdf`)).status, 403);
 
-  // El taller marca recibido y terminado; al terminar la orden pasa a Calidad y queda una tarea
+  // El taller marca recibido y terminado; al terminar la orden queda en Producción (incluye calidad) con una tarea para revisarla
   const marcar = (estado, nota) => pub(`/portal/taller/${orden.po.token}/estado`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ estado, nota }) }).then((x) => x.json());
   assert.equal((await marcar('recibido')).status, 'recibido');
   const fin = await marcar('terminado', 'Listo para recoger');
   assert.equal(fin.status, 'terminado');
-  assert.equal((await s.duena.get(`/jobs/${orden.id}`)).status, 'calidad');
+  assert.equal((await s.duena.get(`/jobs/${orden.id}`)).status, 'produccion');
   assert.ok((await s.duena.get('/tasks')).some((t) => /el taller terminó/.test(t.title)));
   assert.equal((await marcar('recibido')).status, 'terminado', 'no retrocede');
   assert.equal((await isabel.call('POST', `/po/${orden.po.id}/cancelar`, { motivo: 'error' })).status, 400, 'terminado no se cancela');
