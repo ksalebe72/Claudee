@@ -216,7 +216,9 @@ function tarifasParaDonPixel(conCostos) {
     bordadoPrecioPorLogo: c.bordado.filas.map((f) => ({ puntadasHasta: f.puntadasHasta, desdePiezas: f.cantidadDesde, precio: f.precio })),
     dtfPrecio: { primeraUbicacion: c.dtf.primera, ubicacionAdicional: c.dtf.adicional, unidad: 'pulgadas cuadradas del diseño' },
     tamanosEstandar: c.dtf.tamanos,
-    heatTransfer: { precioHoja: c.heatTransfer.hojas, aplicacion: c.heatTransfer.aplicacion?.precio ?? null },
+    heatTransfer: c.heatTransfer.modo === 'proveedor'
+      ? { modo: 'proveedor', nota: `se manda hacer a ${c.heatTransfer.proveedor}; precio por pieza = costo del transfer × ${c.heatTransfer.factor} + aplicación`, aplicacion: c.heatTransfer.aplicacion?.precio ?? null }
+      : { precioHoja: c.heatTransfer.hojas, aplicacion: c.heatTransfer.aplicacion?.precio ?? null },
     impuesto: c.impuesto,
   };
   if (conCostos) t.costos = { bordadoPorLogo: c.bordado.filas.map((f) => f.costo), dtf: { modo: c.dtf.costoModo, hoja: c.dtf.hoja, porPieCuadrado: c.dtf.costoPieCuadrado, aplicacion: c.dtf.costoAplicacion, aplicacionPor: c.dtf.aplicacionPor } };

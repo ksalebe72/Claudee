@@ -131,3 +131,14 @@ test('Coordinación de ventas (Ana Isabel) ve todo: liquidaciones, reportes, má
   assert.equal((await coord.call('PUT', '/tarifas', { config: {} })).status, 403);
   assert.equal((await coord.call('GET', '/usuarios')).status, 403);
 });
+
+test('heat transfer: el costo de FM por transfer no lo ven Logística ni el portal', async () => {
+  const q = await s.duena.post('/jobs', { title: 'HT', contact_id: ajeno.id, items: [{ product_id: prod.id, sizes: { M: 10 }, decorations: [{ process: 'heat_transfer', location: 'Frente', costo_proveedor: 1.88 }] }] });
+  const d = q.items[0].calc.decoraciones[0];
+  assert.equal(d.precioPieza, 6.14);
+  assert.equal(q.items[0].decorations[0].costo_proveedor, 1.88, 'queda guardado en la decoración');
+  const visto = await logi.get(`/jobs/${q.id}`);
+  assert.ok(!JSON.stringify(visto).includes('costo_proveedor'));
+  const portal = await s.anon.get(`/portal/${q.token}`);
+  assert.ok(!JSON.stringify(portal).includes('costo_proveedor'));
+});

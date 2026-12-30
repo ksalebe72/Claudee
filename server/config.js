@@ -15,6 +15,8 @@ function withDefaults(cfg) {
   if (cfg?.dtf && !('costoModo' in cfg.dtf)) out.dtf.costoModo = 'area';
   // Versiones guardadas antes de la comisión de tarjeta no la restaban: se respetan tal cual (no cambia órdenes ya calculadas).
   if (cfg && !('tarjeta' in cfg)) out.tarjeta = { porcentaje: 0, fijo: 0 };
+  // Versiones guardadas antes del modo «proveedor» cobraban heat transfer por hoja: se respetan tal cual.
+  if (cfg?.heatTransfer && !('modo' in cfg.heatTransfer)) out.heatTransfer = { ...out.heatTransfer, modo: 'hoja', aplicacion: cfg.heatTransfer.aplicacion || { costo: null, precio: null } };
   return out;
 }
 
@@ -65,6 +67,14 @@ export function ensurePricing() {
   }
   // Comisión de tarjeta (2.9% + $0.30 por pago con tarjeta, costo del taller): entra en una versión nueva de la matriz
   if (!('tarjeta' in raw)) { cfg.tarjeta = structuredClone(DEFAULT_PRICING.tarjeta); notas.push('comisión de tarjeta 2.9% + $0.30 por pago'); }
+  // Heat transfer mandado a hacer (FM Expressions): costo por transfer × factor + aplicación
+  if (raw.heatTransfer && !('modo' in raw.heatTransfer)) {
+    const ht = DEFAULT_PRICING.heatTransfer;
+    const ap = raw.heatTransfer.aplicacion || {};
+    cfg.heatTransfer = { ...cfg.heatTransfer, modo: 'proveedor', proveedor: ht.proveedor, factor: ht.factor,
+      aplicacion: { costo: ap.costo ?? ht.aplicacion.costo, precio: ap.precio ?? ht.aplicacion.precio } };
+    notas.push(`heat transfer: costo de ${ht.proveedor} × ${ht.factor} + aplicación`);
+  }
   if (!notas.length) return;
   migrando = true;
   try { savePricing(cfg, null, `${notas.join(' · ')} (pedido del dueño)`); } finally { migrando = false; }
@@ -127,6 +137,8 @@ function validar(cfg) {
   if (!isNumOrNull(cfg.dtf.minimo) || !isNumOrNull(cfg.heatTransfer.minimo)) errs.push('Mínimo inválido');
   for (const f of cfg.heatTransfer.hojas) if (!isNumOrNull(f.costo) || !isNumOrNull(f.precio) || !(f.cantidadDesde >= 1)) errs.push('Revisa los tramos de heat transfer');
   if (!isNumOrNull(cfg.heatTransfer.aplicacion.costo) || !isNumOrNull(cfg.heatTransfer.aplicacion.precio)) errs.push('Revisa la aplicación de heat transfer');
+  if (!['proveedor', 'hoja'].includes(cfg.heatTransfer.modo)) errs.push('El heat transfer debe cobrarse por costo del proveedor o por hoja');
+  if (cfg.heatTransfer.modo === 'proveedor' && !(cfg.heatTransfer.factor >= 1 && cfg.heatTransfer.factor <= 10)) errs.push('El factor de heat transfer debe estar entre 1 y 10');
   if (!(cfg.impuesto.tasa >= 0 && cfg.impuesto.tasa < 1)) errs.push('Tasa de impuesto inválida');
   if (!(cfg.tarjeta?.porcentaje >= 0 && cfg.tarjeta.porcentaje < 0.2) || !(cfg.tarjeta?.fijo >= 0 && cfg.tarjeta.fijo < 10)) errs.push('Revisa la comisión de tarjeta (porcentaje menor a 20% y cargo fijo menor a $10)');
   if (!(cfg.margen.minimo >= 0 && cfg.margen.objetivo >= cfg.margen.minimo && cfg.margen.objetivo < 1)) errs.push('Umbrales de margen inválidos (objetivo ≥ mínimo)');

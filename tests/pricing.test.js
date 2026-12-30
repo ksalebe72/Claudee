@@ -140,8 +140,9 @@ test('La decoración no lleva el markup de prendas y el precio manual queda marc
   assert.equal(l.porProceso.bordado.venta, 75);
 });
 
-test('Heat transfer sin tarifa: costo y precio pendientes, nunca cero', () => {
-  const l = calcularLinea({ description: 'Tee', qty: 10, unit_cost: 4, decorations: [{ process: 'heat_transfer', location: 'Frente', sheets: 1 }] }, cfg);
+test('Heat transfer por hoja sin tarifa: costo y precio pendientes, nunca cero', () => {
+  const porHoja = { ...cfg, heatTransfer: { ...cfg.heatTransfer, modo: 'hoja', aplicacion: { costo: null, precio: null } } };
+  const l = calcularLinea({ description: 'Tee', qty: 10, unit_cost: 4, decorations: [{ process: 'heat_transfer', location: 'Frente', sheets: 1 }] }, porHoja);
   assert.equal(l.costo, null);
   assert.ok(l.faltantesCosto.some((f) => f.includes('Heat Transfer')));
 });
@@ -220,4 +221,20 @@ test('Tarjeta de crédito: 2.9% + $0.30 por pago con tarjeta, costo del taller q
   const venta = calcularRentabilidad({ lineas: [linea], regla: { nombre: 'Ventas', base: 'venta_neta', tasa: 0.25 }, margen: cfg.margen, costoTarjeta: 30 });
   assert.equal(venta.comision.monto, 250);
   assert.equal(venta.contribucion, 1000 - 500 - 30 - 250);
+});
+
+test('Heat transfer mandado a hacer (FM Expressions): costo del transfer × factor + aplicación', () => {
+  assert.equal(cfg.heatTransfer.modo, 'proveedor');
+  const l = calcularLinea({ description: 'Tee', qty: 48, unit_cost: 4, decorations: [{ process: 'heat_transfer', location: 'Frente', costo_proveedor: 1.88 }] }, cfg);
+  const d = l.decoraciones[0];
+  assert.equal(d.precioPieza, 6.14); // 1.88 × 2.2 + 2.00
+  assert.equal(d.costoPieza, 2.63); // 1.88 + 0.75 de aplicación
+  assert.equal(l.porProceso.heat_transfer.venta, 294.72);
+  // Sin el costo de FM queda pendiente (nunca $0)
+  const sin = calcularLinea({ description: 'Tee', qty: 48, unit_cost: 4, decorations: [{ process: 'heat_transfer', location: 'Frente' }] }, cfg);
+  assert.equal(sin.decoraciones[0].precioPieza, null);
+  assert.ok(sin.faltantesCosto.some((f) => /Heat Transfer/.test(f)));
+  // Mínimo de piezas
+  const chico = calcularLinea({ description: 'Tee', qty: 6, unit_cost: 4, decorations: [{ process: 'heat_transfer', location: 'Frente', costo_proveedor: 3 }] }, { ...cfg, heatTransfer: { ...cfg.heatTransfer, minimo: 12 } });
+  assert.ok(chico.avisos.some((a) => /mínimo de heat transfer/.test(a)));
 });

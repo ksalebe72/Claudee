@@ -167,14 +167,32 @@ function Tarifas({ editable, notify }) {
 
       <section className="card">
         <h3>D) Heat transfer</h3>
+        <div className="row gap wrap">
+          <label className="inline">Cómo se cobra
+            <select disabled={dis} value={c.heatTransfer.modo || 'hoja'} onChange={(e) => upd((n) => { n.heatTransfer.modo = e.target.value; })}>
+              <option value="proveedor">Lo mando hacer: costo del proveedor × factor + aplicación</option>
+              <option value="hoja">Precio fijo por hoja (tramos)</option>
+            </select>
+          </label>
+        </div>
+        {c.heatTransfer.modo === 'proveedor' ? (
+          <>
+            <div className="row gap wrap">
+              <label className="inline">Proveedor <input disabled={dis} value={c.heatTransfer.proveedor || ''} onChange={(e) => upd((n) => { n.heatTransfer.proveedor = e.target.value; })} placeholder="FM Expressions" /></label>
+              <label className="inline">Factor sobre el transfer × <NumIn disabled={dis} step="0.1" value={c.heatTransfer.factor} onChange={(v) => upd((n) => { n.heatTransfer.factor = v; })} /></label>
+            </div>
+            <p className="muted small">En cada decoración de heat transfer se pone lo que cuesta cada transfer: el total de la factura del proveedor (hojas, setup y envío) ÷ los transfers que salen. Precio por pieza = costo del transfer × factor + precio de aplicación. Ej.: transfer $1.88 × 2.2 + $2.00 = $6.14.</p>
+          </>
+        ) : (<>
         <h4>Por hoja (tramos por cantidad total de hojas)</h4>
         {rowsEditor(c.heatTransfer.hojas, (n) => n.heatTransfer.hojas, [{ k: 'cantidadDesde', l: 'Desde (hojas)', step: '1' }, { k: 'costo', l: 'COSTO $/hoja' }, { k: 'precio', l: 'PRECIO $/hoja' }], () => ({ cantidadDesde: 10, costo: null, precio: null }))}
+        </>)}
         <div className="row gap wrap">
           <label className="inline">Aplicación por ubicación · COSTO $ <NumIn disabled={dis} value={c.heatTransfer.aplicacion.costo} onChange={(v) => upd((n) => { n.heatTransfer.aplicacion.costo = v; })} /></label>
           <label className="inline">PRECIO $ <NumIn disabled={dis} value={c.heatTransfer.aplicacion.precio} onChange={(v) => upd((n) => { n.heatTransfer.aplicacion.precio = v; })} /></label>
           <label className="inline">Mínimo <NumIn disabled={dis} step="1" value={c.heatTransfer.minimo} onChange={(v) => upd((n) => { n.heatTransfer.minimo = v; })} placeholder="sin mínimo" /></label>
         </div>
-        <p className="muted small">Mientras falten valores, toda línea de heat transfer queda con «costo pendiente» y su precio se pone a mano en la línea. El setup se cobra con una línea de Diseño/Setup.</p>
+        <p className="muted small">Aplicación = prensar el transfer, por ubicación y prenda. Mientras falte un valor, la línea queda con «costo pendiente». Si el pedido es chico, el setup del proveedor ya va dentro del costo por transfer; o cóbralo aparte con una línea de Diseño/Setup.</p>
       </section>
 
       <section className="card">

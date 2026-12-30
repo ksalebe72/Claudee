@@ -42,8 +42,14 @@ export const DEFAULT_PRICING = {
     minimo: null, // piezas mínimas; null = sin mínimo
   },
   heatTransfer: {
-    hojas: [{ cantidadDesde: 1, costo: null, precio: null }], // tramos por cantidad total de hojas
-    aplicacion: { costo: null, precio: null }, // por ubicación y prenda
+    // 'proveedor' (pedido del dueño): los transfers se mandan hacer (FM Expressions). En cada decoración se pone lo que cuesta
+    // cada transfer (factura de FM ÷ transfers que salen) y el precio sale solo: costo × factor + aplicación.
+    // 'hoja' = modo anterior: precio fijo por hoja con tramos por cantidad.
+    modo: 'proveedor',
+    proveedor: 'FM Expressions',
+    factor: 2.2,
+    hojas: [{ cantidadDesde: 1, costo: null, precio: null }], // tramos por cantidad total de hojas (solo modo 'hoja')
+    aplicacion: { costo: 0.75, precio: 2.0 }, // prensar el transfer: por ubicación y prenda
     minimo: null,
   },
   impuesto: { tasa: 0.06, nombre: 'Maryland' },
@@ -257,6 +263,17 @@ export function calcularLinea(linea, cfg) {
         detalle = `${d.width}×${d.height}" = ${p.area} in² · ${p.esPrimera ? '1ª ubicación' : 'ubicación adicional'}${porHoja && hojasLinea != null && p.esPrimera ? ` · ${hojasLinea} hoja(s) de ${cfg.dtf.hoja.ancho}×${cfg.dtf.hoja.alto}" para la línea` : ''}`;
       }
       if (num(cfg.dtf.minimo) && qty < Number(cfg.dtf.minimo)) avisos.push(`${etiqueta}: ${qty} piezas, por debajo del mínimo DTF (${cfg.dtf.minimo})`);
+    } else if (d.process === 'heat_transfer' && cfg.heatTransfer.modo === 'proveedor') {
+      // Costo del transfer que cobra el proveedor + la aplicación; precio = costo del transfer × factor + aplicación
+      const ht = cfg.heatTransfer;
+      const transfer = num(d.costo_proveedor);
+      const apCosto = num(ht.aplicacion?.costo);
+      const apPrecio = num(ht.aplicacion?.precio);
+      const factor = num(ht.factor);
+      precioPieza = transfer == null || factor == null || apPrecio == null ? null : round2(transfer * factor + apPrecio);
+      costoPieza = transfer == null || apCosto == null ? null : round2(transfer + apCosto);
+      detalle = transfer == null ? `falta: costo de ${ht.proveedor || 'proveedor'} por transfer` : `transfer ×${factor} + aplicación`;
+      if (num(ht.minimo) && qty < Number(ht.minimo)) avisos.push(`${etiqueta}: ${qty} piezas, por debajo del mínimo de heat transfer (${ht.minimo})`);
     } else if (d.process === 'heat_transfer') {
       const hojas = num(d.sheets) ?? 1;
       const t = tarifaHeatTransfer(cfg, hojas * qty);

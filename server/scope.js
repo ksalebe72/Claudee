@@ -117,6 +117,7 @@ export function sinFinanzas(job) {
     ...resto,
     items: (job.items || []).map(({ unit_cost: _u, size_costs: _s, cost_total: _ct, override: _o, calc, ...it }) => ({
       ...it,
+      decorations: (it.decorations || []).map(({ costo_proveedor: _cp, ...d }) => d), // lo que cobra FM es costo
       calc: calc && { qty: calc.qty, unitPrice: calc.unitPrice, venta: calc.venta, prenda: calc.prenda && { tallas: (calc.prenda.tallas || []).map((t) => ({ talla: t.talla, cant: t.cant, precio: t.precio })) }, decoraciones: (calc.decoraciones || []).map((d) => ({ process: d.process, location: d.location, precioPieza: d.precioPieza, detalle: d.detalle })) },
     })),
   };

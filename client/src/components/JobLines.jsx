@@ -157,7 +157,7 @@ function ColorMuestras({ colores, nombres, value, disabled, onChange }) {
   );
 }
 
-export function LineEditor({ idx, item, calc, products, editable, onChange, onRemove, onDuplicate, onImportSanmar, tamanosDtf = [], produccion = false }) {
+export function LineEditor({ idx, item, calc, products, editable, onChange, onRemove, onDuplicate, onImportSanmar, tamanosDtf = [], heatTransfer = null, produccion = false }) {
   // produccion = vista de Logística: tallas y decoraciones, sin precios, costos ni márgenes
   const product = products.find((p) => p.id === Number(item.product_id));
   const tipo = item.line_type || 'prenda';
@@ -305,7 +305,12 @@ export function LineEditor({ idx, item, calc, products, editable, onChange, onRe
                 <label className="inline">Al. <input type="number" step="0.25" min="0" className="mini" disabled={!editable} value={blank(d.height)} onChange={(e) => setDeco(i, { height: e.target.value })} />"</label>
               </>}
               {d.process === 'bordado' && <label className="inline">Puntadas <input type="number" step="500" min="0" className="mini" disabled={!editable} value={blank(d.stitches)} onChange={(e) => setDeco(i, { stitches: e.target.value })} placeholder="opc." /></label>}
-              {d.process === 'heat_transfer' && <label className="inline">Hojas/pz <input type="number" step="0.25" min="0" className="mini" disabled={!editable} value={blank(d.sheets ?? 1)} onChange={(e) => setDeco(i, { sheets: e.target.value })} /></label>}
+              {d.process === 'heat_transfer' && heatTransfer?.modo === 'proveedor' && !produccion && (
+                <label className="inline" title={`Lo que te cobra ${heatTransfer.proveedor || 'el proveedor'} por cada transfer: el total de su factura (hojas, setup y envío) ÷ los transfers que salen`}>
+                  Costo {heatTransfer.proveedor ? heatTransfer.proveedor.split(' ')[0] : 'proveedor'}/transfer $ <input type="number" step="0.01" min="0" className="mini" disabled={!editable} value={blank(d.costo_proveedor)} onChange={(e) => setDeco(i, { costo_proveedor: e.target.value })} placeholder="?" />
+                </label>
+              )}
+              {d.process === 'heat_transfer' && heatTransfer?.modo !== 'proveedor' && <label className="inline">Hojas/pz <input type="number" step="0.25" min="0" className="mini" disabled={!editable} value={blank(d.sheets ?? 1)} onChange={(e) => setDeco(i, { sheets: e.target.value })} /></label>}
               {!produccion && avanzado && <label className="inline" title="Precio por pieza a mano (queda marcado como manual)">$ man. <input type="number" step="0.01" className="mini" disabled={!editable} value={blank(d.manual_price)} onChange={(e) => setDeco(i, { manual_price: e.target.value })} placeholder="auto" /></label>}
               <span className="small deco-calc">
                 {dc && produccion && dc.detalle && <div className="muted">{String(dc.detalle).replace(/ · \d+ hoja.*$/, '').replace(/ · (1ª ubicación|ubicación adicional)/, '')}</div>}
